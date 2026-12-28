@@ -16,11 +16,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Google Cloud Auth
+        id: auth
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/837769641947/locations/global/workloadIdentityPools/kasa-github/providers/github
           service_account: kasa-reminder@kasa-55f4f.iam.gserviceaccount.com
           token_format: access_token
 
-      - name: Connection Test
-        run: echo "KASA connection successful"
+      - name: Firebase Connection Test
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            "https://firestore.googleapis.com/v1/projects/kasa-55f4f/databases/(default)/documents/kasa?pageSize=1" \
+            -o /dev/null
+          echo "Firebase connection successful"
