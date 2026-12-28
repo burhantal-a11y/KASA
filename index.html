@@ -13,4 +13,50 @@ window.cloudSave=()=>{if(!ready)return;const next=flatten(),batch=writeBatch(db)
 $('signin').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);$('password').value=''}catch(e){$('error').textContent='Giriş başarısız: '+e.code}};
 $('logout').onclick=()=>signOut(auth).catch(fail);
 onAuthStateChanged(auth,u=>{unsub?.();ready=false;$('appUI').hidden=true;$('login').hidden=!!u;if(!u)return;if(u.uid!==uid){$('error').textContent='Bu hesap yetkili değil.';signOut(auth);return}unsub=onSnapshot(base,{includeMetadataChanges:true},snap=>{if(!ready&&snap.metadata.fromCache&&snap.empty){$('error').textContent='İlk bağlantı için internet gerekli.';return}state=JSON.parse(JSON.stringify(defaults));for(const d of snap.docs){const v=d.data();if(v.kind==='expense')state.items.push({id:v.id,amount:v.amount,date:v.date,...(v.time?{time:v.time}:{}),cat:v.cat,person:v.person});else if(v.kind==='done')state.done[v.key]=v.value;else if(v.kind==='setting'&&['b','e','t','day','renewTime','mode','theme','cats'].includes(v.key))state[v.key]=v.value}previous=flatten();ready=true;$('login').hidden=true;$('appUI').hidden=false;$('sync').textContent=snap.metadata.hasPendingWrites?'Cihazda kayıtlı · eşitleme bekliyor':snap.metadata.fromCache?'Çevrimdışı / önbellek':'Bulutla eşitlendi';render()},fail)});
+const kasaVapidKey = 'BDs6wdCQursHRrNU5Qk1N8WYC5AXu2Vq-EZ58dotqoSNwa0Mm6_uf_rXGZfEgzvYjJV4IiAzYziyHHhRv24OrPE';
+
+window.kasaEnableNotifications = async () => {
+  try {
+    if (auth.currentUser?.uid !== uid) {
+      throw new Error('Önce giriş yapmalısınız.');
+    }
+
+    const { getMessaging, getToken, isSupported } =
+      await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js');
+
+    if (!(await isSupported())) {
+      throw new Error('Bu cihaz bildirimleri desteklemiyor.');
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      throw new Error('Bildirim izni verilmedi.');
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    const token = await getToken(getMessaging(app), {
+      vapidKey: kasaVapidKey,
+      serviceWorkerRegistration: registration
+    });
+
+    if (!token) throw new Error('Bildirim kaydı oluşturulamadı.');
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'notificationTokens', token), {
+      token,
+      uid: auth.currentUser.uid,
+      updatedAt: new Date().toISOString()
+    });
+    await batch.commit();
+
+    alert('KASA bildirimleri etkinleştirildi.');
+  } catch (e) {
+    alert('Bildirim hatası: ' + e.message);
+  }
+};
+const kasaNotifyButton = document.createElement('button');
+kasaNotifyButton.textContent = '🔔 Bildirimleri Etkinleştir';
+kasaNotifyButton.style.cssText = 'width:100%;padding:12px;margin:10px 0;border-radius:12px;cursor:pointer;';
+kasaNotifyButton.onclick = () => window.kasaEnableNotifications();
+document.getElementById('appUI').appendChild(kasaNotifyButton);
 </script></html>
