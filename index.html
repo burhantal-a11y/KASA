@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id),today=()=>trNow().slice(0,10),fmt=n=>n.t
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import {initializeAuth,indexedDBLocalPersistence,signInWithEmailAndPassword,onAuthStateChanged,signOut,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-const app=initializeApp({apiKey:'AIzaSyB2kaI0JVAGIzAQPf56p8fG-RgxY44niu8',authDomain:'kasa-55f4f.firebaseapp.com',projectId:'kasa-55f4f',messagingSenderId:'837769641947',,appId:'1:837769641947:web:87dd057f4f77d8ed77f1fe'});
+const app=initializeApp({apiKey:'AIzaSyB2kaI0JVAGIzAQPf56p8fG-RgxY44niu8',authDomain:'kasa-55f4f.firebaseapp.com',projectId:'kasa-55f4f',messagingSenderId:'837769641947',appId:'1:837769641947:web:87dd057f4f77d8ed77f1fe'});
 const auth=initializeAuth(app,{persistence:[indexedDBLocalPersistence,browserLocalPersistence]}),db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const uid='AAzy5ldMPaZJYfqNim73S4rioNA3', base=collection(db,'kasa'), defaults=JSON.parse(JSON.stringify(state));let previous=new Map(),unsub,ready=false;
 function flatten(){let m=new Map();for(const x of state.items)m.set('expense-'+x.id,{kind:'expense',...x});for(const [k,v] of Object.entries(state.done))m.set('done-'+k,{kind:'done',key:k,value:v});for(const k of ['b','e','t','day','renewTime','mode','theme','cats'])m.set('setting-'+k,{kind:'setting',key:k,value:state[k]});return m}
