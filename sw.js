@@ -31,3 +31,40 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(e.request))
   );
 });
+self.addEventListener('push', event => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {}
+
+  const data = payload.notification || payload.data || {};
+
+  event.waitUntil(
+    self.registration.showNotification(
+      data.title || 'KASA',
+      {
+        body: data.body || 'Bugünkü harcamalarını kaydetmeyi unutma!',
+        tag: 'kasa-reminder',
+        data: { url: self.registration.scope }
+      }
+    )
+  );
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+
+  event.waitUntil(
+    self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    }).then(clients => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.registration.scope)) {
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(self.registration.scope);
+    })
+  );
+});
