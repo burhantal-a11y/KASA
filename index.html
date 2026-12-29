@@ -60,3 +60,126 @@ kasaNotifyButton.style.cssText = 'width:100%;padding:12px;margin:10px 0;border-r
 kasaNotifyButton.onclick = () => window.kasaEnableNotifications();
 document.getElementById('appUI').appendChild(kasaNotifyButton);
 </script></html>
+
+<style>
+h1 {
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+</style>
+<script>
+const originalRender = render;
+render = function () {
+  originalRender();
+  const who = $('person').value;
+  if (who === 'Ortak') return;
+  const other = who === 'Burhan' ? 'Elife' : 'Burhan';
+  const spent = sum(state.items.filter(
+    x => inPeriod(x) && x.person === other
+  ));
+  const limit = other === 'Burhan' ? state.b : state.e;
+  $('summary').insertAdjacentHTML('beforeend', `
+    <div class="person-summary">
+      <h3>${other} — Harcama özeti</h3>
+      <div class="line">
+        <span>Harcanan</span>
+        <b>${fmt(spent)}</b>
+      </div>
+      <div class="line">
+        <span>Kalan limit</span>
+        <b>${fmt(limit - spent)}</b>
+      </div>
+    </div>
+  `);
+};
+render();
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script>
+const pdfButton = document.querySelector('#analysis button');
+pdfButton.textContent = 'PDF İndir / Paylaş';
+pdfButton.onclick = async function () {
+  const button = this;
+  button.disabled = true;
+  button.textContent = 'PDF hazırlanıyor...';
+  const report = document.getElementById('report').cloneNode(true);
+  report.style.cssText = 'background:white;color:black;padding:15px;font-family:Arial,sans-serif;';
+  try {
+    const blob = await html2pdf().set({
+      margin: 10,
+      filename: 'KASA-Rapor.pdf',
+      image: {type:'jpeg',quality:0.98},
+      html2canvas: {scale:2},
+      jsPDF: {unit:'mm',format:'a4',orientation:'portrait'},
+      pagebreak: {mode:['css','legacy']}
+    }).from(report).outputPdf('blob');
+
+    const file = new File([blob], 'KASA-Rapor.pdf', {
+      type:'application/pdf'
+    });
+
+    if (navigator.canShare && navigator.canShare({files:[file]})) {
+      await navigator.share({files:[file]});
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }
+  } catch(e) {
+    if(e.name !== 'AbortError') {
+      alert('PDF hatası: '+e.message);
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = 'PDF İndir / Paylaş';
+  }
+};
+</script>
+
+<script>
+const notificationSettings = document.createElement('section');
+notificationSettings.innerHTML = `
+  <h2>🔔 Bildirim ayarları</h2>
+  <label>Burhan bildirim saati
+    <input id="notifyBurhan" type="time" value="22:00">
+  </label>
+  <label>Elife bildirim saati
+    <input id="notifyElife" type="time" value="23:00">
+  </label>
+  <label>
+    <input id="notifyEnabled" type="checkbox" checked>
+    Günlük hatırlatma açık
+  </label>
+  <button onclick="saveNotificationSettings()">
+    Bildirim ayarlarını kaydet
+  </button>
+  <button onclick="window.kasaEnableNotifications()">
+    Bu cihazda bildirimleri etkinleştir
+  </button>
+`;
+document.getElementById('settings').appendChild(notificationSettings);
+const savedNotifications = JSON.parse(
+  localStorage.getItem('kasa-notifications') || '{}'
+);
+$('notifyBurhan').value = savedNotifications.Burhan || '22:00';
+$('notifyElife').value = savedNotifications.Elife || '23:00';
+$('notifyEnabled').checked = savedNotifications.enabled !== false;
+
+window.saveNotificationSettings = function () {
+  const settings = {
+    Burhan: $('notifyBurhan').value,
+    Elife: $('notifyElife').value,
+    enabled: $('notifyEnabled').checked
+  };
+  localStorage.setItem(
+    'kasa-notifications',
+    JSON.stringify(settings)
+  );
+  alert('Bildirim tercihleri bu cihazda kaydedildi.');
+};
+</script>
