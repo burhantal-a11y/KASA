@@ -21,7 +21,7 @@ jobs:
           service_account: kasa-reminder@kasa-55f4f.iam.gserviceaccount.com
           token_format: access_token
 
-      - name: KASA Test Notification
+      - name: KASA Notification
         env:
           ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: |
@@ -29,16 +29,18 @@ jobs:
           import os
           import json
           import urllib.request
+          import urllib.error
+          import urllib.parse
 
-          token = os.environ["ACCESS_TOKEN"]
           headers = {
-              "Authorization": "Bearer " + token,
+              "Authorization": "Bearer " + os.environ["ACCESS_TOKEN"],
               "Content-Type": "application/json"
           }
 
           base = "https://firestore.googleapis.com/v1/projects/kasa-55f4f/databases/(default)/documents"
           url = base + "/notificationTokens"
           sent = 0
+          failed = 0
 
           while url:
               req = urllib.request.Request(url, headers=headers)
@@ -46,16 +48,26 @@ jobs:
                   data = json.load(response)
 
               for doc in data.get("documents", []):
-                  device = doc.get("fields", {}).get("token", {}).get("stringValue")
+                  fields = doc.get("fields", {})
+                  device = fields.get("token", {}).get("stringValue")
                   if not device:
                       continue
 
                   payload = {
                       "message": {
                           "token": device,
-                          "data": {
+                          "notification": {
                               "title": "KASA",
-                              "body": "Bildirim testi: KASA hatirlatma sistemi."
+                              "body": "Bildirim testi başarılı!"
+                          },
+                          "webpush": {
+                              "headers": {
+                                  "Urgency": "high",
+                                  "TTL": "300"
+                              },
+                              "fcm_options": {
+                                  "link": "https://burhantal-a11y.github.io/KASA/"
+                              }
                           }
                       }
                   }
@@ -67,14 +79,27 @@ jobs:
                       method="POST"
                   )
 
-                  with urllib.request.urlopen(req) as response:
-                      print("Bildirim gonderildi:", response.status)
-                      sent += 1
+                  try:
+                      with urllib.request.urlopen(req) as response:
+                          print("Firebase kabul etti:", response.status)
+                          sent += 1
+                  except urllib.error.HTTPError as e:
+                      failed += 1
+                      print("Gonderim hatasi:", e.code)
+                      try:
+                          error = json.loads(e.read())
+                          for detail in error.get("error", {}).get("details", []):
+                              print("FCM hata kodu:", detail.get("errorCode", "Bilinmiyor"))
+                      except Exception:
+                          pass
+                      continue
 
               page = data.get("nextPageToken")
-              url = base + "/notificationTokens?pageToken=" + page if page else None
+              url = base + "/notificationTokens?" + urllib.parse.urlencode({"pageToken": page}) if page else None
 
-          print("Toplam gonderilen:", sent)
+          print("Kabul edilen:", sent)
+          print("Basarisiz:", failed)
+
           if not sent:
-              raise SystemExit("Kayitli bildirim cihazi bulunamadi.")
+              raise SystemExit("Hicbir bildirim kabul edilmedi.")
           PY
