@@ -248,3 +248,289 @@ window.saveNotificationSettings = async function () {
 
 $('notice').textContent = 'Ortak aile bütçesi · v2.4';
 </script>
+
+<script>
+document.querySelector('#analysis button').onclick = async function () {
+  const btn = this;
+  btn.disabled = true;
+  btn.textContent = 'Rapor hazirlaniyor...';
+
+  try {
+    const { jsPDF } = window.jspdf || {};
+    let pdf;
+
+    if (jsPDF) {
+      pdf = new jsPDF('p', 'mm', 'a4');
+    } else {
+      pdf = await html2pdf().set({
+        jsPDF: {unit:'mm',format:'a4'}
+      }).from('<div></div>').toPdf().get('pdf');
+      while (pdf.getNumberOfPages() > 1) pdf.deletePage(2);
+    }
+
+    const green = '#194b3b';
+    const colors = ['#194b3b','#50886d','#b99b60','#a6bcb0','#547a96','#a87565'];
+    const money = n => Number(n).toLocaleString('tr-TR',{
+      minimumFractionDigits:2,
+      maximumFractionDigits:2
+    }) + ' TL';
+
+    const period = $('period').value;
+    const who = $('person').value;
+    const week = new Date();
+    week.setDate(week.getDate()-6);
+
+    const all = state.items.filter(x =>
+      x.date <= today() &&
+      (period === 'all' ||
+       (period === 'month' ? inPeriod(x) :
+        x.date >= (period === 'week' ?
+          key(week) : today().slice(0,4)+'-01-01')))
+    );
+
+    const rows = all.filter(x =>
+      who === 'Ortak' || x.person === who
+    ).sort((a,b)=>b.date.localeCompare(a.date));
+
+    const total = sum(rows);
+    let y = 15;
+
+    function text(str,x,y,size=10,bold=false,color='#222222') {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const font = (bold?'bold ':'')+(size*4)+'px Arial';
+      ctx.font = font;
+      canvas.width = Math.ceil(ctx.measureText(String(str)).width)+8;
+      canvas.height = size*5+8;
+      ctx.font = font;
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'top';
+      ctx.fillText(String(str),2,2);
+      pdf.addImage(canvas.toDataURL('image/png'),'PNG',
+        x,y,canvas.width*0.0882,canvas.height*0.0882);
+    }
+
+    function space(h) {
+      if(y+h>278){
+        pdf.addPage();
+        y=15;
+        text('KASA | Rapor devamı',14,y,13,true,green);
+        y+=12;
+      }
+    }
+
+    function heading(s){
+      space(15);
+      text(s,14,y,12,true,green);
+      y+=9;
+    }
+
+    pdf.setFillColor(green);
+    pdf.rect(0,0,210,30,'F');
+    text('KASA',14,8,23,true,'#ffffff');
+    text('AİLE BÜTÇESİ RAPORU',105,12,12,true,'#ffffff');
+
+    y=36;
+    const periodName = {
+      month:'Bütçe dönemi',
+      week:'Son 7 gün',
+      year:'Bu yıl',
+      all:'Tüm kayıtlar'
+    }[period];
+
+    text(periodName+' | '+who,14,y,11,true);
+    y+=7;
+    text('Rapor tarihi: '+today(),14,y,9);
+    y+=10;
+
+    const current = state.items.filter(inPeriod);
+    const budget = state.mode==='shared' ?
+      state.t : state.b+state.e;
+
+    pdf.setFillColor(green);
+    pdf.roundedRect(14,y,182,28,3,3,'F');
+    text('Ortak kalan bütçe (güncel dönem)',19,y+3,10,false,'#ffffff');
+    text(money(budget-sum(current)),19,y+10,20,true,'#ffffff');
+    y+=34;
+
+    ['Burhan','Elife'].forEach((p,i)=>{
+      const x=14+i*93;
+      const spent=sum(current.filter(r=>r.person===p));
+      const limit=p==='Burhan'?state.b:state.e;
+
+      pdf.setFillColor('#edf3ef');
+      pdf.roundedRect(x,y,89,33,3,3,'F');
+      text(p,x+4,y+3,12,true,green);
+      text('Harcanan: '+money(spent),x+4,y+13,10);
+      text('Kalan: '+money(limit-spent),x+4,y+22,10);
+    });
+
+    y+=41;
+    heading('Seçilen dönemde toplam: '+money(total));
+    heading('Kategori dağılımı');
+
+    const categories=Object.create(null);
+    rows.forEach(r=>{
+      categories[r.cat]=(categories[r.cat]||0)+r.amount;
+    });
+
+    const cats=Object.entries(categories)
+      .sort((a,b)=>b[1]-a[1]);
+
+    if(total>0){
+      const canvas=document.createElement('canvas');
+      canvas.width=400;
+      canvas.height=400;
+      const ctx=canvas.getContext('2d');
+      let angle=-Math.PI/2;
+
+      cats.forEach(([name,value],i)=>{
+        const end=angle+value/total*Math.PI*2;
+        ctx.beginPath();
+        ctx.moveTo(200,200);
+        ctx.arc(200,200,190,angle,end);
+        ctx.closePath();
+        ctx.fillStyle=colors[i%colors.length];
+        ctx.fill();
+        angle=end;
+      });
+
+      ctx.beginPath();
+      ctx.arc(200,200,105,0,Math.PI*2);
+      ctx.fillStyle='#ffffff';
+      ctx.fill();
+
+      space(60);
+      pdf.addImage(canvas.toDataURL('image/png'),
+        'PNG',75,y,60,60);
+      y+=65;
+    }
+
+    cats.forEach(([name,value],i)=>{
+      space(10);
+      pdf.setFillColor(colors[i%colors.length]);
+      pdf.rect(14,y+1,4,4,'F');
+      text(name,21,y,10);
+      text(money(value),145,y,10,true);
+      y+=8;
+    });
+
+    if(!cats.length){
+      text('Bu dönemde harcama yok.',14,y,10);
+      y+=9;
+    }
+
+    y+=5;
+    heading('Haftalık harcama dağılımı');
+
+    const weeks={};
+    rows.forEach(r=>{
+      const d=new Date(r.date+'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate()-
+        ((d.getUTCDay()+6)%7));
+      const k=d.toISOString().slice(0,10);
+      weeks[k]=(weeks[k]||0)+r.amount;
+    });
+
+    const weekly=Object.entries(weeks).sort();
+    const max=Math.max(1,...weekly.map(r=>r[1]));
+
+    weekly.forEach(([date,value])=>{
+      space(15);
+      text(date,14,y,9);
+      text(money(value),145,y,9,true);
+      pdf.setFillColor('#e5ebe7');
+      pdf.rect(14,y+6,182,4,'F');
+      pdf.setFillColor(green);
+      pdf.rect(14,y+6,182*value/max,4,'F');
+      y+=14;
+    });
+
+    y+=5;
+    heading('Ayrıntılı harcama listesi');
+
+    function tableHeader(){
+      pdf.setFillColor(green);
+      pdf.rect(14,y,182,9,'F');
+      text('Tarih',17,y+1,9,true,'#ffffff');
+      text('Kişi',53,y+1,9,true,'#ffffff');
+      text('Kategori',88,y+1,9,true,'#ffffff');
+      text('Tutar',153,y+1,9,true,'#ffffff');
+      y+=10;
+    }
+
+    space(20);
+    tableHeader();
+
+    rows.forEach((r,i)=>{
+      if(y+10>278){
+        pdf.addPage();
+        y=15;
+        tableHeader();
+      }
+      if(i%2===0){
+        pdf.setFillColor('#edf3ef');
+        pdf.rect(14,y,182,9,'F');
+      }
+      text(r.date,17,y+1,9);
+      text(r.person,53,y+1,9);
+      text(String(r.cat).slice(0,25),88,y+1,9);
+      text(money(r.amount),145,y+1,9,true);
+      y+=10;
+    });
+
+    const pages=pdf.getNumberOfPages();
+    for(let i=1;i<=pages;i++){
+      pdf.setPage(i);
+      pdf.setDrawColor(green);
+      pdf.line(14,284,196,284);
+      text('KASA | Ortak Aile Bütçesi',14,287,8);
+      text(i+' / '+pages,180,287,8);
+    }
+
+    const blob=pdf.output('blob');
+    const file=new File([blob],
+      'KASA-Rapor-'+today()+'.pdf',
+      {type:'application/pdf'});
+
+    const old=document.getElementById('kasaPdfReady');
+    if(old) old.remove();
+
+    const panel=document.createElement('div');
+    panel.id='kasaPdfReady';
+
+    const share=document.createElement('button');
+    share.textContent='Hazır PDF - Aç / Paylaş';
+
+    share.onclick=async()=>{
+      if(navigator.canShare &&
+         navigator.canShare({files:[file]})){
+        try{
+          await navigator.share({files:[file]});
+          return;
+        }catch(e){
+          if(e.name==='AbortError') return;
+        }
+      }
+
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;
+      a.download=file.name;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    };
+
+    panel.appendChild(share);
+    btn.after(panel);
+
+  }catch(e){
+    alert('PDF hatası: '+e.message);
+  }finally{
+    btn.disabled=false;
+    btn.textContent='PDF Oluştur';
+  }
+};
+document.querySelector('#analysis button')
+  .textContent='PDF Oluştur';
+</script>
