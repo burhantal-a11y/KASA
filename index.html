@@ -183,3 +183,68 @@ window.saveNotificationSettings = function () {
   alert('Bildirim tercihleri bu cihazda kaydedildi.');
 };
 </script>
+
+<script type="module">
+import {getApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import {getAuth} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import {getFirestore,doc,setDoc} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import {getMessaging,getToken} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
+
+const kasaApp = getApp();
+const kasaAuth = getAuth(kasaApp);
+const kasaDb = getFirestore(kasaApp);
+
+async function saveDeviceReminder() {
+  if (!kasaAuth.currentUser) {
+    throw new Error('Önce giriş yapın.');
+  }
+
+  const person = $('person').value;
+  if (!['Burhan','Elife'].includes(person)) {
+    throw new Error('Önce kendi kullanıcı adınızı seçin.');
+  }
+
+  if (Notification.permission !== 'granted') {
+    throw new Error('Önce bildirimleri etkinleştirin.');
+  }
+
+  const registration = await navigator.serviceWorker.ready;
+  const token = await getToken(getMessaging(kasaApp), {
+    vapidKey: 'BDs6wdCQursHRrNU5Qk1N8WYC5AXu2Vq-EZ58dotqoSNwa0Mm6_uf_rXGZfEgzvYjJV4IiAzYziyHHhRv24OrPE',
+    serviceWorkerRegistration: registration
+  });
+
+  if (!token) throw new Error('Cihaz kaydı bulunamadı.');
+
+  const preferences = {
+    Burhan: $('notifyBurhan').value,
+    Elife: $('notifyElife').value,
+    enabled: $('notifyEnabled').checked
+  };
+
+  await setDoc(doc(kasaDb,'notificationTokens',token), {
+    token,
+    uid: kasaAuth.currentUser.uid,
+    person,
+    reminderTime: preferences[person],
+    enabled: preferences.enabled,
+    updatedAt: new Date().toISOString()
+  }, {merge:true});
+
+  localStorage.setItem(
+    'kasa-notifications',
+    JSON.stringify(preferences)
+  );
+}
+
+window.saveNotificationSettings = async function () {
+  try {
+    await saveDeviceReminder();
+    alert('Bildirim ayarları Firebase sistemine kaydedildi.');
+  } catch(e) {
+    alert('Bildirim ayarı hatası: ' + e.message);
+  }
+};
+
+$('notice').textContent = 'Ortak aile bütçesi · v2.4';
+</script>
