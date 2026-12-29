@@ -100,6 +100,183 @@ jobs:
           print("Kabul edilen:", sent)
           print("Basarisiz:", failed)
 
+name: KASA Reminder
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 19-20 * * *'
+    - cron: '0,5,10,15,20,25,30 21 * * *'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: kasa-reminder
+  cancel-in-progress: false
+
+jobs:
+  reminder:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Google Cloud Auth
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/837769641947/locations/global/workloadIdentityPools/kasa-github/providers/github
+          service_account: kasa-reminder@kasa-55f4f.iam.gserviceaccount.com
+          token_format: access_token
+
+      - name: KASA Automatic Notification
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.error
+          import urllib.parse
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+
+          headers = {
+              "Authorization": "Bearer " + os.environ["ACCESS_TOKEN"],
+              "Content-Type": "application/json"
+          }
+
+          base = "https://firestore.googleapis.com/v1/projects/kasa-55f4f/databases/(default)/documents"
+          manual = os.environ["EVENT_NAME"] == "workflow_dispatch"
+          now = datetime.now(ZoneInfo("Europe/Istanbul"))
+          day = (now - timedelta(hours=1)).strftime("%Y-%m-%d")
+          current = now.hour * 60 + now.minute
+
+          def request(url, payload=None, method="GET"):
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  headers=headers,
+                  method=method
+              )
+              with urllib.request.urlopen(req) as response:
+                  return json.load(response)
+
+          def read_doc(path):
+              try:
+                  return request(base + "/" + path)
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return {}
+                  raise
+
+          url = base + "/notificationTokens"
+          sent = 0
+          failed = 0
+
+          while url:
+              data = request(url)
+
+              for device in data.get("documents", []):
+                  fields = device.get("fields", {})
+
+                  def value(key, default=""):
+                      return fields.get(key, {}).get("stringValue", default)
+
+                  token = value("token")
+                  person = value("person")
+                  hour = value("reminderTime")
+                  enabled = fields.get("enabled", {}).get("booleanValue", False)
+
+                  if not token:
+                      continue
+
+                  if not manual:
+                      if not enabled or person not in ["Burhan", "Elife"]:
+                          continue
+
+                      try:
+                          h, m = map(int, hour.split(":"))
+                          target = h * 60 + m
+                      except ValueError:
+                          continue
+
+                      if target == 0:
+                          target = 1440
+
+                      minute = current + 1440 if current < 60 else current
+
+                      if not 1320 <= target <= 1440:
+                          continue
+
+                      if minute < target or minute > 1470:
+                          continue
+
+                      if value("lastSent") == day:
+                          continue
+
+                      done_id = urllib.parse.quote(
+                          "done-" + day + " " + person,
+                          safe=""
+                      )
+                      done = read_doc("kasa/" + done_id)
+
+                      if done.get("fields", {}).get("value", {}).get("booleanValue", False):
+                          continue
+
+                  payload = {
+                      "message": {
+                          "token": token,
+                          "notification": {
+                              "title": "KASA",
+                              "body": "Bildirim testi başarılı!" if manual else person + ", bugünkü harcamalarını kaydetmeyi unutma!"
+                          },
+                          "webpush": {
+                              "headers": {
+                                  "Urgency": "high",
+                                  "TTL": "300"
+                              },
+                              "fcm_options": {
+                                  "link": "https://burhantal-a11y.github.io/KASA/"
+                              }
+                          }
+                      }
+                  }
+
+                  try:
+                      request(
+                          "https://fcm.googleapis.com/v1/projects/kasa-55f4f/messages:send",
+                          payload,
+                          "POST"
+                      )
+                      sent += 1
+                      print("Bildirim kabul edildi:", person)
+
+                      if not manual:
+                          path = "https://firestore.googleapis.com/v1/" + device["name"]
+                          request(
+                              path + "?updateMask.fieldPaths=lastSent",
+                              {"fields": {"lastSent": {"stringValue": day}}},
+                              "PATCH"
+                          )
+
+                  except urllib.error.HTTPError as e:
+                      failed += 1
+                      print("Islem hatasi:", e.code)
+                      continue
+
+              page = data.get("nextPageToken")
+              url = base + "/notificationTokens?" + urllib.parse.urlencode({"pageToken": page}) if page else None
+
+          print("Gonderilen:", sent)
+          print("Hatali:", failed)
+
+          if manual and not sent:
+              raise SystemExit("Test bildirimi gonderilemedi.")
+          PY
+
           if not sent:
               raise SystemExit("Hicbir bildirim kabul edilmedi.")
           PY
